@@ -1,5 +1,5 @@
 # Build Native AOT : l'édition de liens a besoin de clang
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 RUN apt-get update \
     && apt-get install -y --no-install-recommends clang zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
@@ -16,7 +16,7 @@ RUN dotnet publish src/Portfolio.Api/Portfolio.Api.csproj -c Release -r linux-x6
 
 # Image d'exécution sans shell ni gestionnaire de paquets, utilisateur non root.
 # « extra » embarque tzdata, nécessaire pour Europe/Paris.
-FROM mcr.microsoft.com/dotnet/runtime-deps:10.0-noble-chiseled-extra
+FROM mcr.microsoft.com/dotnet/runtime-deps:11.0-noble-chiseled-extra
 WORKDIR /app
 COPY --from=build /app ./
 ENTRYPOINT ["./Portfolio.Api"]
