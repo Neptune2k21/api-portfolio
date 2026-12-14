@@ -132,6 +132,26 @@ public sealed class ArticlesApiTests
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Webhook_rejects_an_oversized_delivery_before_checking_its_signature(bool declaresLength)
+    {
+        await using var api = new ApiFactory();
+        var body = new byte[ContentWebhook.MaxPayloadBytes + 1];
+        var request = new HttpRequestMessage(HttpMethod.Post, "/webhooks/github")
+        {
+            Content = declaresLength ? new ByteArrayContent(body) : new UnsizedContent(body),
+        };
+        request.Headers.Add(ContentWebhook.EventHeader, "push");
+        request.Headers.Add(ContentWebhook.SignatureHeader, "sha256=00");
+
+        var response = await api.CreateClient().SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, response.StatusCode);
+        Assert.Equal(0, api.Content.Loads);
+    }
+
     [Fact]
     public async Task Webhook_push_reloads_the_index_without_waiting_for_the_refresh_interval()
     {
@@ -213,6 +233,18 @@ public sealed class ArticlesApiTests
         {
             Loads++;
             return Failure is null ? Task.FromResult(Files) : Task.FromException<IReadOnlyList<ContentFile>>(Failure);
+        }
+    }
+
+    /// <summary>Un corps envoyé sans Content-Length, comme en transfert par morceaux.</summary>
+    private sealed class UnsizedContent(byte[] body) : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context) => stream.WriteAsync(body).AsTask();
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
         }
     }
 

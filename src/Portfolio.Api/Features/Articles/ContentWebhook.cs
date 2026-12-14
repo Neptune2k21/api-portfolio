@@ -17,21 +17,26 @@ public static class ContentWebhook
     public const string SignatureHeader = "X-Hub-Signature-256";
     public const string EventHeader = "X-GitHub-Event";
 
+    /// <summary>
+    /// La route est publique et le corps doit être lu en entier avant de vérifier la signature :
+    /// sans plafond, n'importe qui pourrait faire charger des dizaines de Mo en mémoire. Un push pèse quelques Ko.
+    /// </summary>
+    internal const int MaxPayloadBytes = 1024 * 1024;
+
     public static IEndpointRouteBuilder MapContentWebhook(this IEndpointRouteBuilder app)
     {
         app.MapPost("/webhooks/github", Receive);
         return app;
     }
 
-    private static async Task<Results<NoContent, UnauthorizedHttpResult, NotFound, BadRequest>> Receive(
+    private static async Task<Results<NoContent, UnauthorizedHttpResult, NotFound, BadRequest, StatusCodeHttpResult>> Receive(
         HttpRequest request, ArticleStore store, FrontRevalidator front, IOptions<ArticlesOptions> options)
     {
         if (options.Value.WebhookSecret is not { Length: > 0 } secret)
             return TypedResults.NotFound();
 
-        using var buffer = new MemoryStream();
-        await request.Body.CopyToAsync(buffer, request.HttpContext.RequestAborted);
-        var body = buffer.ToArray();
+        if (await ReadBodyAsync(request) is not { } body)
+            return TypedResults.StatusCode(StatusCodes.Status413PayloadTooLarge);
         if (!IsSigned(body, request.Headers[SignatureHeader].ToString(), secret))
             return TypedResults.Unauthorized();
 
@@ -56,6 +61,25 @@ public static class ContentWebhook
         await store.RefreshAsync(CancellationToken.None);
         await front.RevalidateAsync(CancellationToken.None);
         return TypedResults.NoContent();
+    }
+
+    /// <summary>Null dès que le corps dépasse <see cref="MaxPayloadBytes"/>, annoncé ou non par Content-Length.</summary>
+    private static async Task<byte[]?> ReadBodyAsync(HttpRequest request)
+    {
+        if (request.ContentLength > MaxPayloadBytes)
+            return null;
+
+        using var buffer = new MemoryStream();
+        var chunk = new byte[16 * 1024];
+        int read;
+        while ((read = await request.Body.ReadAsync(chunk, request.HttpContext.RequestAborted)) > 0)
+        {
+            if (buffer.Length + read > MaxPayloadBytes)
+                return null;
+            buffer.Write(chunk, 0, read);
+        }
+
+        return buffer.ToArray();
     }
 
     internal static bool IsSigned(ReadOnlySpan<byte> body, string header, string secret)
