@@ -30,9 +30,10 @@ public sealed class MusicService(
 
     private readonly TimeZoneInfo _zone = TimeZoneInfo.FindSystemTimeZoneById(options.Value.TimeZone);
 
+    // Un « en cours d'écoute » vieux d'une journée serait faux : en secours, quelques minutes au plus.
     public Task<Scrobble?> GetLatestAsync(CancellationToken ct) =>
         cache.GetOrLoadAsync("music:latest", TimeSpan.FromSeconds(30),
-            async t => (await lastFm.GetRecentAsync(1, t)).FirstOrDefault(), ct);
+            async t => (await lastFm.GetRecentAsync(1, t)).FirstOrDefault(), ct, staleFor: TimeSpan.FromMinutes(5));
 
     public Task<IReadOnlyList<Scrobble>> GetRecentAsync(int limit, CancellationToken ct) =>
         cache.GetOrLoadAsync($"music:recent:{limit}", TimeSpan.FromMinutes(1), async t =>

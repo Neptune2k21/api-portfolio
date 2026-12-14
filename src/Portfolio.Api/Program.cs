@@ -7,7 +7,6 @@ var builder = WebApplication.CreateSlimBuilder(args);
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddHealthChecks();
-builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<CoalescingCache>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddApiKey(builder.Configuration, builder.Environment);
